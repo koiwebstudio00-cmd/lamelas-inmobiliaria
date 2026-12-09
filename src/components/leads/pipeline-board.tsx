@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -186,6 +186,23 @@ export function PipelineBoard({
     });
   }
 
+  // En escritorio el tablero ocupa lo que queda de la pantalla y cada columna
+  // scrollea sola: así todas las columnas (y sus zonas para soltar) quedan a
+  // la vista mientras se arrastra, aunque una tenga 200 tarjetas y otra 3.
+  const tablero = useRef<HTMLDivElement>(null);
+  const [alto, setAlto] = useState<number | null>(null);
+  useEffect(() => {
+    const medir = () => {
+      const el = tablero.current;
+      if (!el || el.offsetParent === null) return; // oculto en el celular
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setAlto(Math.max(420, window.innerHeight - top - 16));
+    };
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, []);
+
   function alternarPlegada(etapa: EtapaLead) {
     setPlegadas((p) => {
       const n = new Set(p);
@@ -238,7 +255,14 @@ export function PipelineBoard({
   return (
     <>
       {/* ── Escritorio: columnas con arrastre ─────────────────────────────── */}
-      <div className={cn("hidden gap-3 overflow-x-auto pb-3 md:flex", pending && "cursor-progress")}>
+      <div
+        ref={tablero}
+        style={alto ? { height: alto } : undefined}
+        className={cn(
+          "hidden h-[calc(100dvh-14rem)] min-h-[420px] gap-3 overflow-x-auto pb-3 md:flex",
+          pending && "cursor-progress"
+        )}
+      >
         {ETAPAS.map((e) => {
           const col = cols[e.value];
           if (!col) return null;
@@ -272,7 +296,7 @@ export function PipelineBoard({
                 onClick={() => alternarPlegada(e.value)}
                 aria-label={`Desplegar ${e.label} (${col.total})`}
                 className={cn(
-                  "rounded-xl flex w-11 shrink-0 flex-col items-center gap-2 border bg-muted/40 py-3 hover:bg-muted",
+                  "rounded-xl flex w-11 shrink-0 flex-col items-center gap-2 self-stretch border bg-muted/40 py-3 hover:bg-muted",
                   resaltada && "ring-2 ring-primary"
                 )}
               >
@@ -289,7 +313,7 @@ export function PipelineBoard({
               {...soltar}
               aria-label={e.label}
               className={cn(
-                "rounded-xl flex w-72 shrink-0 flex-col border bg-muted/40",
+                "rounded-xl flex min-h-0 w-72 shrink-0 flex-col border bg-muted/40",
                 resaltada && "ring-2 ring-primary"
               )}
             >
@@ -302,24 +326,26 @@ export function PipelineBoard({
                   </h2>
                   <p className="truncate text-xs text-muted-foreground">{e.descripcion}</p>
                 </div>
-                {ETAPAS_PLEGADAS.includes(e.value) && (
-                  <button
-                    type="button"
-                    onClick={() => alternarPlegada(e.value)}
-                    aria-label={`Plegar ${e.label}`}
-                    className="shrink-0 p-1 text-muted-foreground hover:text-foreground"
-                  >
-                    <ChevronLeft className="size-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => alternarPlegada(e.value)}
+                  aria-label={`Plegar ${e.label}`}
+                  title="Plegar columna"
+                  className="shrink-0 p-1 text-muted-foreground hover:text-foreground"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
               </header>
-              <ul className="flex min-h-24 flex-col gap-2 p-2">
-                {col.tarjetas.map((t) => tarjeta(t, { arrastrable: true }))}
-                {col.tarjetas.length === 0 && (
-                  <li className="px-2 py-6 text-center text-xs text-muted-foreground">Sin consultas</li>
-                )}
-              </ul>
-              <div className="px-2 pb-2">{verMasBoton(e.value)}</div>
+              {/* El encabezado queda fijo y solo scrollean las tarjetas. */}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <ul className="flex flex-col gap-2 p-2">
+                  {col.tarjetas.map((t) => tarjeta(t, { arrastrable: true }))}
+                  {col.tarjetas.length === 0 && (
+                    <li className="px-2 py-6 text-center text-xs text-muted-foreground">Sin consultas</li>
+                  )}
+                </ul>
+                <div className="px-2 pb-2">{verMasBoton(e.value)}</div>
+              </div>
             </section>
           );
         })}
