@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { TemperaturaBadge } from "@/components/leads/etapa-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, formatDate, formatDateTime, formatPrice } from "@/lib/utils";
 import {
@@ -25,7 +26,6 @@ const RELACION = Object.fromEntries(RELACIONES_PROPIEDAD.map((r) => [r.value, r.
   RelacionPropiedad,
   string
 >;
-const TEMPERATURA = Object.fromEntries(TEMPERATURAS.map((t) => [t.value, t.label]));
 
 const VACIA: FichaContenido = {
   busca: {
@@ -223,7 +223,7 @@ export function LeadFicha({
       )}
       {ficha.temperatura && (
         <p className="text-xs text-muted-foreground">
-          Temperatura: <span className="font-medium text-foreground">{TEMPERATURA[ficha.temperatura]}</span>
+          Temperatura: <TemperaturaBadge temperatura={ficha.temperatura} className="ml-1" />
           {corregido("temperatura") && <Marca />}
         </p>
       )}

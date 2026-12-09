@@ -814,6 +814,8 @@ export type HistorialItem =
 export type TarjetaPipeline = {
   id: string;
   nombre: string;
+  telefono: string | null;
+  email: string | null;
   canal: CanalLead;
   etapa: EtapaLead;
   motivo_perdida: MotivoPerdida | null;

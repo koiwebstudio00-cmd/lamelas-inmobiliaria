@@ -7,9 +7,9 @@ import {
   ChevronRight,
   ClipboardList,
   Eye,
-  Flame,
   Home,
   MoveRight,
+  Mail,
   PhoneCall,
   PhoneIncoming,
   Timer,
@@ -18,8 +18,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cargarColumna, moverEtapa } from "@/actions/leads";
+import { WhatsappIcon } from "@/components/icons/whatsapp-icon";
 import { CanalBadge } from "@/components/leads/estado-badge";
-import { ETAPA_TONOS, tiempoEnEtapa, venceRecontacto } from "@/components/leads/etapa-badge";
+import { EtapaIcono, TemperaturaBadge, tiempoEnEtapa, venceRecontacto } from "@/components/leads/etapa-badge";
 import { LeadCierreDialog } from "@/components/leads/lead-cierre-dialog";
 import { LeadPerdidaDialog } from "@/components/leads/lead-perdida-dialog";
 import { Button } from "@/components/ui/button";
@@ -30,14 +31,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
+import { cn, waLink } from "@/lib/utils";
 import {
   ETAPAS,
   ETAPA_LABELS,
   ETAPAS_PLEGADAS,
   MOTIVO_PERDIDA_LABELS,
   MOTIVOS_DERIVACION,
-  TEMPERATURAS,
   etapasDestino,
   type ColumnaPipeline,
   type EtapaLead,
@@ -50,7 +50,6 @@ type Columnas = Record<EtapaLead, ColumnaPipeline>;
 /** Etapas que ofrece "Contestó" en un recontacto (flujo D10). */
 const AL_CONTESTAR: EtapaLead[] = ["en_seguimiento", "visita", "negociacion", "ganada", "perdida"];
 
-const TEMPERATURA_LABEL = Object.fromEntries(TEMPERATURAS.map((t) => [t.value, t.label]));
 
 function aMapa(columnas: ColumnaPipeline[]): Columnas {
   return Object.fromEntries(columnas.map((c) => [c.etapa, c])) as Columnas;
@@ -301,6 +300,7 @@ export function PipelineBoard({
                 )}
               >
                 <ChevronRight className="size-4 text-muted-foreground" />
+                <EtapaIcono etapa={e.value} />
                 <span className="text-xs font-semibold tabular-nums">{col.total}</span>
                 <span className="text-sm font-medium [writing-mode:vertical-rl]">{e.label}</span>
               </button>
@@ -320,7 +320,7 @@ export function PipelineBoard({
               <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
                 <div className="min-w-0">
                   <h2 className="flex items-center gap-2 text-sm font-semibold">
-                    <span className={cn("size-2.5 shrink-0 rounded-full border", ETAPA_TONOS[e.value])} />
+                    <EtapaIcono etapa={e.value} />
                     {e.label}
                     <span className="tabular-nums text-muted-foreground">{col.total}</span>
                   </h2>
@@ -405,7 +405,7 @@ export function PipelineBoard({
                 onClick={() => moviendo && intentarMover(moviendo.tarjeta, d)}
                 className="flex h-12 items-center gap-2 border bg-background px-3 text-left text-sm font-medium hover:bg-muted"
               >
-                <span className={cn("size-2.5 shrink-0 rounded-full border", ETAPA_TONOS[d])} />
+                <EtapaIcono etapa={d} className="size-5 rounded [&_svg]:size-3" />
                 {ETAPA_LABELS[d]}
               </button>
             ))}
@@ -507,17 +507,7 @@ function Tarjeta({
               <Eye className="size-3" /> Quiere visitar
             </Chip>
           )}
-          {t.temperatura && TEMPERATURA_LABEL[t.temperatura] && (
-            <Chip
-              className={
-                t.temperatura === "caliente"
-                  ? "border-orange-200 bg-orange-50 text-orange-700"
-                  : "border-zinc-200 bg-zinc-100 text-zinc-600"
-              }
-            >
-              <Flame className="size-3" /> {TEMPERATURA_LABEL[t.temperatura]}
-            </Chip>
-          )}
+          {t.temperatura && <TemperaturaBadge temperatura={t.temperatura} />}
           {t.avance_pendiente && (
             <Chip className="border-amber-200 bg-amber-50 text-amber-800">
               <ClipboardList className="size-3" /> Esperando avance
@@ -554,11 +544,7 @@ function Tarjeta({
             t.etapa !== "dormida" && t.etapa !== "recontacto" && "md:hidden"
           )}
         >
-          {t.etapa === "dormida" && (
-            <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={onRecontactar}>
-              <PhoneCall /> Recontactar
-            </Button>
-          )}
+          {t.etapa === "dormida" && <BotonesRecontacto t={t} onRecontactar={onRecontactar} />}
           {t.etapa === "recontacto" && (
             <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={onContesto}>
               <PhoneIncoming /> Contestó
@@ -579,6 +565,47 @@ function Tarjeta({
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * Recontactar una dormida por el medio en que llegó: WhatsApp abre el chat
+ * del lead; la web, el mail y además WhatsApp si dejó teléfono. Abrir el
+ * contacto también la pasa a Recontacto (empieza a correr el plazo). Sin
+ * datos de contacto queda el botón de antes, que solo cambia la etapa.
+ */
+function BotonesRecontacto({ t, onRecontactar }: { t: TarjetaPipeline; onRecontactar: () => void }) {
+  const wa = waLink(t.telefono, t.canal);
+  const mail = t.canal !== "whatsapp" && t.email ? `mailto:${t.email}` : null;
+  if (!wa && !mail) {
+    return (
+      <Button type="button" size="sm" variant="outline" className="h-8 flex-1" onClick={onRecontactar}>
+        <PhoneCall /> Recontactar
+      </Button>
+    );
+  }
+  return (
+    <>
+      {mail && (
+        <Button asChild size="sm" variant="outline" className="h-8 min-w-0 flex-1">
+          <a href={mail} onClick={onRecontactar} title={`Escribir a ${t.email}`}>
+            <Mail /> Mail
+          </a>
+        </Button>
+      )}
+      {wa && (
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className="h-8 min-w-0 flex-1 border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-700"
+        >
+          <a href={wa} target="_blank" rel="noopener noreferrer" onClick={onRecontactar}>
+            <WhatsappIcon /> WhatsApp
+          </a>
+        </Button>
+      )}
+    </>
   );
 }
 

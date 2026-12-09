@@ -11,6 +11,8 @@ import {
   LeadSinTomarBadge,
 } from "@/components/leads/estado-badge";
 import { MOTIVOS_DERIVACION } from "@/lib/types";
+import { ChatComposer } from "@/components/leads/chat-composer";
+import { ChatHeader } from "@/components/leads/chat-header";
 import { LeadAssignSelect } from "@/components/leads/lead-assign-select";
 import { LeadConversation } from "@/components/leads/lead-conversation";
 import { LeadEditarDatos } from "@/components/leads/lead-editar-datos";
@@ -81,9 +83,11 @@ export default async function ConsultaPage({
         </Button>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold">{lead.nombre}</h1>
+            {/* En escritorio el nombre y el número van en el encabezado del chat. */}
+            <h1 className="text-2xl font-semibold lg:sr-only">{lead.nombre}</h1>
             <p className="text-sm text-muted-foreground">
-              {lead.telefono ? `${lead.telefono} · ` : ""}Entró el {formatDateTime(lead.created_at)}
+              <span className="lg:hidden">{lead.telefono ? `${lead.telefono} · ` : ""}</span>
+              Entró el {formatDateTime(lead.created_at)}
             </p>
             {(lead.derivacion?.pendiente || lead.avance_pendiente) && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -130,17 +134,43 @@ export default async function ConsultaPage({
               conversacion={chat.conversacion}
               mensajes={chat.mensajes}
               leadNombre={lead.nombre}
+              telefono={lead.telefono}
+              waUrl={waUrl}
               atencionExterna={lead.tomado_origen === "whatsapp_business_app"}
             />
           ) : (
-            <Card>
-              <CardHeader className="flex-row items-center gap-2 space-y-0 border-b bg-muted/40 py-3">
-                <MessageSquare className="size-5 text-primary" />
-                <CardTitle className="text-base">La consulta</CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <p className="whitespace-pre-wrap text-sm">{lead.mensaje}</p>
-              </CardContent>
+            // Sin chat con Martina (formulario o carga manual): mismo marco de
+            // chat, con la consulta como primer mensaje.
+            <Card className="overflow-hidden lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+              <ChatHeader
+                nombre={lead.nombre}
+                telefono={lead.telefono}
+                estado={lead.canal === "manual" ? "Cargada a mano" : "Llegó por el formulario"}
+                className="lg:shrink-0"
+                acciones={
+                  waUrl ? (
+                    <Button asChild variant="ghost" size="icon" aria-label="Abrir en WhatsApp" title="Abrir en WhatsApp">
+                      <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                        <WhatsappIcon className="text-emerald-600" />
+                      </a>
+                    </Button>
+                  ) : null
+                }
+              />
+              <div className="min-h-48 space-y-1 p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+                <div className="max-w-[85%] rounded-lg border bg-background px-3 py-2 text-sm shadow-xs">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                    <MessageSquare className="size-3.5" /> La consulta
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap">{lead.mensaje}</p>
+                  <p className="mt-1 text-right text-[11px] text-muted-foreground">
+                    {formatDateTime(lead.created_at)}
+                  </p>
+                </div>
+              </div>
+              <div className="lg:shrink-0">
+                <ChatComposer />
+              </div>
             </Card>
           )}
         </div>

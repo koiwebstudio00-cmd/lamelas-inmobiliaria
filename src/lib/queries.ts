@@ -730,6 +730,8 @@ export async function getLeads(filters: LeadFilters) {
 interface ApiTarjeta {
   id: string;
   nombre: string;
+  telefono: string | null;
+  email: string | null;
   canal: CanalLead;
   etapa: EtapaLead;
   motivoPerdida: MotivoPerdida | null;
@@ -759,6 +761,8 @@ function toTarjeta(t: ApiTarjeta): TarjetaPipeline {
   return {
     id: t.id,
     nombre: t.nombre,
+    telefono: t.telefono ?? null,
+    email: t.email ?? null,
     canal: t.canal,
     etapa: t.etapa,
     motivo_perdida: t.motivoPerdida,

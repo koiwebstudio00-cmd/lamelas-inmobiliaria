@@ -1,5 +1,27 @@
+import {
+  Bot,
+  CalendarCheck,
+  Flame,
+  Snowflake,
+  Thermometer,
+  CircleX,
+  Handshake,
+  MessagesSquare,
+  Moon,
+  PhoneCall,
+  RotateCcw,
+  Trophy,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ETAPA_LABELS, MOTIVO_PERDIDA_LABELS, type EtapaLead, type MotivoPerdida } from "@/lib/types";
+import {
+  ETAPA_LABELS,
+  MOTIVO_PERDIDA_LABELS,
+  TEMPERATURAS,
+  type EtapaLead,
+  type MotivoPerdida,
+  type TemperaturaFicha,
+} from "@/lib/types";
 
 /**
  * Tono de cada etapa del pipeline (PIPELINE-KANBAN-01). Solo tonos que
@@ -16,6 +38,70 @@ export const ETAPA_TONOS: Record<EtapaLead, string> = {
   recontacto: "border-yellow-200 bg-yellow-50 text-yellow-800",
   perdida: "border-rose-200 bg-rose-50 text-rose-700",
 };
+
+/** Ícono de cada etapa, para los encabezados del pipeline. */
+export const ETAPA_ICONOS: Record<EtapaLead, LucideIcon> = {
+  con_agente: Bot,
+  para_contactar: PhoneCall,
+  en_seguimiento: MessagesSquare,
+  visita: CalendarCheck,
+  negociacion: Handshake,
+  ganada: Trophy,
+  dormida: Moon,
+  recontacto: RotateCcw,
+  perdida: CircleX,
+};
+
+/** Ícono de la etapa dentro de un cuadradito con el tono de la etapa. */
+export function EtapaIcono({ etapa, className }: { etapa: EtapaLead; className?: string }) {
+  const Icono = ETAPA_ICONOS[etapa];
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex size-6 shrink-0 items-center justify-center rounded-md border",
+        ETAPA_TONOS[etapa],
+        className
+      )}
+    >
+      <Icono className="size-3.5" />
+    </span>
+  );
+}
+
+/**
+ * Temperatura del lead (de la ficha): escala térmica de frío a caliente, con
+ * ícono propio para que se distinga sin depender solo del color.
+ */
+const TEMPERATURA: Record<TemperaturaFicha, { tono: string; Icono: LucideIcon; label: string }> = {
+  fria: { tono: "border-sky-200 bg-sky-50 text-sky-700", Icono: Snowflake, label: "Fría" },
+  tibia: { tono: "border-orange-200 bg-orange-50 text-orange-700", Icono: Thermometer, label: "Tibia" },
+  caliente: { tono: "border-red-200 bg-red-50 text-red-700", Icono: Flame, label: "Caliente" },
+};
+
+export function TemperaturaBadge({
+  temperatura,
+  className,
+}: {
+  /** La tarjeta del pipeline la trae como texto: un valor desconocido no se muestra. */
+  temperatura: TemperaturaFicha | string;
+  className?: string;
+}) {
+  const t = TEMPERATURA[temperatura as TemperaturaFicha];
+  if (!t) return null;
+  const label = TEMPERATURAS.find((x) => x.value === temperatura)?.label ?? t.label;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 border px-1.5 py-0.5 text-[11px] font-medium",
+        t.tono,
+        className
+      )}
+    >
+      <t.Icono className="size-3" /> {label}
+    </span>
+  );
+}
 
 export function EtapaBadge({
   etapa,
