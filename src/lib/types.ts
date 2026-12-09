@@ -606,6 +606,28 @@ export type CanalLead = "web" | "whatsapp" | "instagram" | "messenger" | "manual
 /** Clasificación comercial: cliente potencial vs fantasma (curioso). */
 export type ClasificacionLead = "potencial" | "fantasma";
 
+/**
+ * Etapa del pipeline de ventas (PIPELINE-KANBAN-01). `estado` sigue existiendo
+ * para /v1 y la API lo mantiene sincronizado con la etapa.
+ */
+export type EtapaLead =
+  | "con_agente"
+  | "para_contactar"
+  | "en_seguimiento"
+  | "visita"
+  | "negociacion"
+  | "ganada"
+  | "dormida"
+  | "recontacto"
+  | "perdida";
+
+export type MotivoPerdida =
+  | "no_responde"
+  | "no_le_interesa"
+  | "no_califica"
+  | "fuera_de_alcance"
+  | "otro";
+
 /** Propiedad por la que consultaron. La API manda solo lo mínimo para el link. */
 export type LeadPropiedad = {
   id: string;
@@ -644,6 +666,15 @@ export type Lead = {
   canal: CanalLead;
   canal_ref: string | null;
   estado: EstadoLead;
+  etapa: EtapaLead;
+  /** Solo en perdidas. */
+  motivo_perdida: MotivoPerdida | null;
+  /** Desde cuándo está en la etapa actual. */
+  etapa_desde: string;
+  /** Solo en recontacto: cuándo pasa sola a perdida si nadie contesta. */
+  recontacto_vence_at: string | null;
+  /** Una línea armada de la ficha ("Alquiler · departamento · Barrio Norte"). */
+  ficha_corta: string | null;
   /** Solo en ganadas: venta o alquiler (null = todavía sin indicar). */
   operacion_cierre: OperacionCierre | null;
   /** Solo en ganadas: la propiedad con la que se cerró. */
@@ -687,6 +718,125 @@ export type LeadDetalle = Lead & {
   notas: LeadNota[];
   /** Historial de avances, del más nuevo al más viejo. */
   avances: LeadAvance[];
+  /** Última versión de la ficha; null si todavía no hay (FICHA-LEAD-01). */
+  ficha: FichaLead | null;
+  /** Cambios de etapa, avances viejos y notas, del más nuevo al más viejo. */
+  historial: HistorialItem[];
+};
+
+// ── Ficha del lead (FICHA-LEAD-01) ───────────────────────────────────────────
+
+export type OperacionFicha = "comprar" | "alquilar" | "vender" | "tasar" | "consulta";
+export type RelacionPropiedad = "enviada" | "consultada" | "le_interesa" | "descartada" | "visito";
+export type TemperaturaFicha = "fria" | "tibia" | "caliente";
+
+export type FichaPropiedad = {
+  slug: string | null;
+  referencia: string | null;
+  titulo: string | null;
+  relacion: RelacionPropiedad;
+  motivo: string | null;
+  fecha: string | null;
+  property_id: string | null;
+};
+
+/** La ficha tal como se guarda y se corrige (forma canónica de la API). */
+export type FichaContenido = {
+  busca: {
+    operacion: OperacionFicha | null;
+    tipos: string[];
+    uso: "vivienda" | "comercial" | null;
+    ciudad: string | null;
+    zonas: string[];
+    presupuesto: { min: number | null; max: number | null; moneda: Moneda | null };
+    dormitorios_min: number | null;
+    requisitos: string[];
+  };
+  situacion: {
+    para_quien: string | null;
+    urgencia: string | null;
+    forma_de_pago: string | null;
+    garantia: string | null;
+    tiene_para_vender: string | null;
+  };
+  propiedades: FichaPropiedad[];
+  en_que_quedo: string | null;
+  proximo_paso: string | null;
+  falta_saber: string[];
+  temperatura: TemperaturaFicha | null;
+  clasificacion: ClasificacionLead | null;
+};
+
+export type FichaLead = FichaContenido & {
+  version: number;
+  origen: "agente" | "humano";
+  /** Rutas que corrigió una persona ("busca.presupuesto"): Martina no las pisa. */
+  campos_humanos: string[];
+  actualizada_at: string;
+  actualizada_por: { id: string; nombre: string } | null;
+  /** Cada propiedad con la ficha de la propiedad resuelta (null si no se ve). */
+  propiedades_resueltas: (FichaPropiedad & {
+    property: { id: string; titulo: string; slug: string | null; estado: string } | null;
+  })[];
+};
+
+export type HistorialItem =
+  | {
+      tipo: "etapa";
+      id: string;
+      fecha: string;
+      de: EtapaLead | null;
+      a: EtapaLead;
+      motivo_perdida: MotivoPerdida | null;
+      comentario: string | null;
+      origen: "humano" | "agente" | "sistema";
+      autor: string | null;
+    }
+  | {
+      tipo: "avance";
+      id: string;
+      fecha: string;
+      resultado: AvanceResultado;
+      comentario: string | null;
+      autor: string | null;
+    }
+  | {
+      tipo: "nota";
+      id: string;
+      fecha: string;
+      nota: string;
+      origen: OrigenNota;
+      autor: string | null;
+    };
+
+// ── Pipeline (PIPELINE-KANBAN-01) ────────────────────────────────────────────
+
+export type TarjetaPipeline = {
+  id: string;
+  nombre: string;
+  canal: CanalLead;
+  etapa: EtapaLead;
+  motivo_perdida: MotivoPerdida | null;
+  etapa_desde: string;
+  recontacto_vence_at: string | null;
+  ultima_actividad_at: string;
+  tomado_at: string | null;
+  assigned_to: string | null;
+  asignado: string | null;
+  propiedad: { id: string; titulo: string } | null;
+  ficha_corta: string | null;
+  temperatura: string | null;
+  derivacion: DerivacionLead | null;
+  quiere_visitar: boolean;
+  avance_pendiente: boolean;
+};
+
+export type ColumnaPipeline = {
+  etapa: EtapaLead;
+  total: number;
+  page: number;
+  limit: number;
+  tarjetas: TarjetaPipeline[];
 };
 
 // ── Notificaciones internas (campanita) ──────────────────────────────────────
@@ -696,6 +846,8 @@ export type TipoNotificacion =
   | "lead_asignado"
   | "lead_quitado"
   | "avance_pendiente"
+  | "recontacto_respondio"
+  | "recontacto_vencido"
   | "feedback_error"
   | "feedback_nuevo"
   | "feedback_respuesta"
@@ -936,6 +1088,74 @@ export const ESTADOS_LEAD: { value: EstadoLead; label: string }[] = [
   { value: "en_contacto", label: "En contacto" },
   { value: "ganada", label: "Ganada" },
   { value: "perdida", label: "Perdida" },
+];
+
+/** Etapas en el orden de las columnas del pipeline. */
+export const ETAPAS: { value: EtapaLead; label: string; descripcion: string }[] = [
+  { value: "con_agente", label: "Con el agente", descripcion: "Martina la está atendiendo" },
+  { value: "para_contactar", label: "Para contactar", descripcion: "Derivada o asignada, nadie la tomó" },
+  { value: "en_seguimiento", label: "En seguimiento", descripcion: "Un vendedor la está trabajando" },
+  { value: "visita", label: "Visita", descripcion: "Visita coordinada o hecha" },
+  { value: "negociacion", label: "Negociación", descripcion: "Requisitos, papeles o reserva" },
+  { value: "ganada", label: "Ganada", descripcion: "Cerró venta o alquiler" },
+  { value: "dormida", label: "Dormidas", descripcion: "No respondió; se puede retomar en frío" },
+  { value: "recontacto", label: "Recontacto", descripcion: "Un vendedor la retomó en frío" },
+  { value: "perdida", label: "Perdida", descripcion: "Cerró sin operación" },
+];
+
+export const ETAPA_LABELS = Object.fromEntries(ETAPAS.map((e) => [e.value, e.label])) as Record<
+  EtapaLead,
+  string
+>;
+
+/** Columnas que arrancan plegadas en escritorio (D6). */
+export const ETAPAS_PLEGADAS: EtapaLead[] = ["dormida", "ganada", "perdida"];
+
+/**
+ * A qué etapas se puede mover una consulta a mano. "Con el agente" es
+ * automática y "Recontacto" solo sale de una dormida (lo valida la API).
+ */
+export function etapasDestino(actual: EtapaLead): EtapaLead[] {
+  return ETAPAS.map((e) => e.value).filter(
+    (e) =>
+      e !== actual &&
+      e !== "con_agente" &&
+      (e !== "recontacto" || actual === "dormida")
+  );
+}
+
+export const MOTIVOS_PERDIDA: { value: MotivoPerdida; label: string }[] = [
+  { value: "no_responde", label: "No responde" },
+  { value: "no_le_interesa", label: "No le interesa" },
+  { value: "no_califica", label: "No califica" },
+  { value: "fuera_de_alcance", label: "Fuera de alcance" },
+  { value: "otro", label: "Otro motivo" },
+];
+
+export const MOTIVO_PERDIDA_LABELS = Object.fromEntries(
+  MOTIVOS_PERDIDA.map((m) => [m.value, m.label])
+) as Record<MotivoPerdida, string>;
+
+export const OPERACIONES_FICHA: { value: OperacionFicha; label: string }[] = [
+  { value: "comprar", label: "Comprar" },
+  { value: "alquilar", label: "Alquilar" },
+  { value: "vender", label: "Vender o poner en alquiler" },
+  { value: "tasar", label: "Tasar" },
+  { value: "consulta", label: "Consulta general" },
+];
+
+export const RELACIONES_PROPIEDAD: { value: RelacionPropiedad; label: string }[] = [
+  { value: "enviada", label: "Enviada" },
+  { value: "consultada", label: "Consultó" },
+  { value: "le_interesa", label: "Le interesa" },
+  { value: "descartada", label: "Descartó" },
+  { value: "visito", label: "Visitó" },
+];
+
+export const TEMPERATURAS: { value: TemperaturaFicha; label: string }[] = [
+  { value: "fria", label: "Fría" },
+  { value: "tibia", label: "Tibia" },
+  { value: "caliente", label: "Caliente" },
 ];
 
 export const OPERACIONES_CIERRE: { value: OperacionCierre; label: string }[] = [

@@ -4,10 +4,9 @@ import {
   CanalBadge,
   LeadAtencionBadge,
   LeadAvancePendienteBadge,
-  LeadEstadoBadge,
-  LeadFantasmaBadge,
   LeadSinTomarBadge,
 } from "@/components/leads/estado-badge";
+import { EtapaBadge } from "@/components/leads/etapa-badge";
 import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import { AVANCE_LABELS, type Lead } from "@/lib/types";
 
@@ -19,7 +18,8 @@ export function LeadRow({ lead }: { lead: Lead }) {
   // Necesita atención = Martina derivó y el handoff sigue pendiente. Cuando está,
   // reemplaza a "Sin tomar": dice lo mismo pero con el motivo.
   const necesitaAtencion = lead.derivacion?.pendiente === true;
-  const esFantasma = lead.clasificacion === "fantasma";
+  // Dormida = no respondió (antes "fantasma", D1): se ve más apagada.
+  const dormida = lead.etapa === "dormida";
   return (
     <li className="rounded-xl border bg-background">
       <Link
@@ -29,7 +29,7 @@ export function LeadRow({ lead }: { lead: Lead }) {
           "block p-4 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           // Barra roja al costado: se distingue de un scroll rápido sin leer.
           necesitaAtencion && "border-l-2 border-l-red-500",
-          esFantasma && !necesitaAtencion && "opacity-70"
+          dormida && !necesitaAtencion && "opacity-70"
         )}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -55,8 +55,7 @@ export function LeadRow({ lead }: { lead: Lead }) {
             <CanalBadge canal={lead.canal} />
             {!lead.tomado_at && !necesitaAtencion && <LeadSinTomarBadge />}
             {lead.avance_pendiente && <LeadAvancePendienteBadge />}
-            {esFantasma && <LeadFantasmaBadge />}
-            <LeadEstadoBadge estado={lead.estado} operacionCierre={lead.operacion_cierre} />
+            <EtapaBadge etapa={lead.etapa} motivoPerdida={lead.motivo_perdida} />
           </div>
         </div>
 

@@ -11,10 +11,16 @@ import { CANALES, CLASIFICACIONES, ESTADOS_LEAD } from "@/lib/types";
 export function LeadFilters({
   vendedores,
   puedeFiltrarPorVendedor,
+  pipeline = false,
 }: {
   vendedores: { id: string; nombre: string }[];
   /** Un vendedor solo ve lo suyo: el filtro por asignado no le aporta nada. */
   puedeFiltrarPorVendedor: boolean;
+  /**
+   * Vista pipeline: las columnas ya son las etapas, así que solo quedan
+   * búsqueda, canal y vendedor (PIPELINE-KANBAN-01).
+   */
+  pipeline?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -94,13 +100,17 @@ export function LeadFilters({
   }
 
   // Cada select cuenta una vez (estado + cierre van juntos en "Estado").
-  const activos = [
-    pendiente,
-    estadoValor,
-    searchParams.get("canal"),
-    searchParams.get("clasificacion"),
-    searchParams.get("asignado"),
-  ].filter(Boolean).length;
+  const activos = (
+    pipeline
+      ? [searchParams.get("canal"), searchParams.get("asignado")]
+      : [
+          pendiente,
+          estadoValor,
+          searchParams.get("canal"),
+          searchParams.get("clasificacion"),
+          searchParams.get("asignado"),
+        ]
+  ).filter(Boolean).length;
 
   return (
     <FiltrosPlegables
@@ -118,9 +128,11 @@ export function LeadFilters({
           </div>
       }
       gridClassName={
-          puedeFiltrarPorVendedor
-            ? "grid grid-cols-2 gap-2 sm:grid-cols-5"
-            : "grid grid-cols-2 gap-2 sm:grid-cols-4"
+          pipeline
+            ? "grid grid-cols-2 gap-2 sm:grid-cols-4"
+            : puedeFiltrarPorVendedor
+              ? "grid grid-cols-2 gap-2 sm:grid-cols-5"
+              : "grid grid-cols-2 gap-2 sm:grid-cols-4"
       }
       onLimpiar={
         hasFilters
@@ -132,32 +144,36 @@ export function LeadFilters({
       }
     >
 
-        <Select
-          aria-label="Pendientes"
-          value={pendiente}
-          onChange={(e) => setPendiente(e.target.value)}
-          className="h-11 text-base sm:h-9 sm:text-sm"
-        >
-          <option value="">Pendientes</option>
-          <option value="sin_tomar">Sin tomar</option>
-          <option value="atencion">Necesita atención</option>
-          <option value="avance">Esperando avance</option>
-        </Select>
-        <Select
-          aria-label="Estado"
-          value={estadoValor}
-          onChange={(e) => setEstado(e.target.value)}
-          className="h-11 text-base sm:h-9 sm:text-sm"
-        >
-          <option value="">Estado</option>
-          {ESTADOS_LEAD.map((e) => (
-            <option key={e.value} value={e.value}>
-              {e.label}
-            </option>
-          ))}
-          <option value="ganada:venta">Ganada · Venta</option>
-          <option value="ganada:alquiler">Ganada · Alquiler</option>
-        </Select>
+        {!pipeline && (
+          <>
+            <Select
+              aria-label="Pendientes"
+              value={pendiente}
+              onChange={(e) => setPendiente(e.target.value)}
+              className="h-11 text-base sm:h-9 sm:text-sm"
+            >
+              <option value="">Pendientes</option>
+              <option value="sin_tomar">Sin tomar</option>
+              <option value="atencion">Necesita atención</option>
+              <option value="avance">Esperando avance</option>
+            </Select>
+            <Select
+              aria-label="Estado"
+              value={estadoValor}
+              onChange={(e) => setEstado(e.target.value)}
+              className="h-11 text-base sm:h-9 sm:text-sm"
+            >
+              <option value="">Estado</option>
+              {ESTADOS_LEAD.map((e) => (
+                <option key={e.value} value={e.value}>
+                  {e.label}
+                </option>
+              ))}
+              <option value="ganada:venta">Ganada · Venta</option>
+              <option value="ganada:alquiler">Ganada · Alquiler</option>
+            </Select>
+          </>
+        )}
         <Select
           aria-label="Canal"
           value={searchParams.get("canal") ?? ""}
@@ -171,19 +187,21 @@ export function LeadFilters({
             </option>
           ))}
         </Select>
-        <Select
-          aria-label="Clasificación"
-          value={searchParams.get("clasificacion") ?? ""}
-          onChange={(e) => setParam("clasificacion", e.target.value)}
-          className="h-11 text-base sm:h-9 sm:text-sm"
-        >
-          <option value="">Clasificación</option>
-          {CLASIFICACIONES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
+        {!pipeline && (
+          <Select
+            aria-label="Clasificación"
+            value={searchParams.get("clasificacion") ?? ""}
+            onChange={(e) => setParam("clasificacion", e.target.value)}
+            className="h-11 text-base sm:h-9 sm:text-sm"
+          >
+            <option value="">Clasificación</option>
+            {CLASIFICACIONES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        )}
         {puedeFiltrarPorVendedor && (
           <Select
             aria-label="Asignada a"

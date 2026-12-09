@@ -14,6 +14,23 @@ export function esVista(valor: string | undefined): valor is Vista {
   return valor === "tabla" || valor === "cards";
 }
 
+/**
+ * Consultas suma una tercera vista, el pipeline (PIPELINE-KANBAN-01). Va en
+ * una cookie aparte para no dejar a Propiedades con una vista que no tiene.
+ */
+export type VistaConsultas = Vista | "pipeline";
+export const VISTA_CONSULTAS_COOKIE = "vista_consultas";
+
+export function esVistaConsultas(valor: string | undefined): valor is VistaConsultas {
+  return valor === "pipeline" || esVista(valor);
+}
+
+export async function getVistaConsultas(): Promise<VistaConsultas> {
+  const cookieStore = await cookies();
+  if (cookieStore.get(VISTA_CONSULTAS_COOKIE)?.value === "pipeline") return "pipeline";
+  return getVista();
+}
+
 /** Lee la preferencia en un Server Component. */
 export async function getVista(): Promise<Vista> {
   const cookieStore = await cookies();

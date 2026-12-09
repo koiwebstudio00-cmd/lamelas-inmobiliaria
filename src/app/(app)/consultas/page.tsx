@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { LeadFilters } from "@/components/leads/lead-filters";
 import { LeadRow } from "@/components/leads/lead-row";
 import { LeadTable } from "@/components/leads/lead-table";
+import { PipelineBoard } from "@/components/leads/pipeline-board";
 import { Pagination } from "@/components/pagination";
 import { RefreshButton } from "@/components/refresh-button";
 import { VistaToggle } from "@/components/vista-toggle";
@@ -13,9 +14,10 @@ import {
   getAvancesPendientesCount,
   getLeads,
   getLeadStats,
+  getPipeline,
   getVendedores,
 } from "@/lib/queries";
-import { getVista } from "@/lib/vista";
+import { getVistaConsultas } from "@/lib/vista";
 
 export const metadata = { title: "Consultas — Lamelas & Chaumont" };
 
@@ -30,27 +32,38 @@ export default async function ConsultasPage({
   const me = await getCurrentUser();
   const esAdmin = me?.rol === "admin" || me?.rol === "super_admin";
 
-  const [{ leads, count, page }, vendedores, vista, stats, avancesPendientes] = await Promise.all([
-    getLeads({
-      q: params.q,
-      estado: params.estado,
-      canal: params.canal,
-      clasificacion: params.clasificacion,
-      atencion: params.atencion,
-      avance: params.avance,
-      sinTomar: params.sin_tomar,
-      cierre: params.cierre,
-      asignado: params.asignado,
-      pagina: params.pagina ? Number(params.pagina) : 1,
-    }),
+  const vista = await getVistaConsultas();
+  const esPipeline = vista === "pipeline";
+
+  const [lista, pipeline, vendedores, stats, avancesPendientes] = await Promise.all([
+    esPipeline
+      ? Promise.resolve(null)
+      : getLeads({
+          q: params.q,
+          estado: params.estado,
+          canal: params.canal,
+          clasificacion: params.clasificacion,
+          atencion: params.atencion,
+          avance: params.avance,
+          sinTomar: params.sin_tomar,
+          cierre: params.cierre,
+          asignado: params.asignado,
+          pagina: params.pagina ? Number(params.pagina) : 1,
+        }),
+    // Pipeline (PIPELINE-KANBAN-01): columnas por etapa con los filtros que aplican.
+    esPipeline
+      ? getPipeline({ q: params.q, canal: params.canal, asignado: params.asignado })
+      : Promise.resolve(null),
     esAdmin ? getVendedores() : Promise.resolve([]),
-    getVista(),
-    esAdmin ? getLeadStats() : Promise.resolve(null),
+    esAdmin && !esPipeline ? getLeadStats() : Promise.resolve(null),
     // El vendedor cuenta las suyas; el admin, las de todo el equipo.
     getAvancesPendientesCount(esAdmin ? undefined : me?.id),
   ]);
 
   const clasif = stats?.por_clasificacion;
+  const count = esPipeline
+    ? (pipeline?.columnas.reduce((total, c) => total + c.total, 0) ?? 0)
+    : (lista?.count ?? 0);
 
   return (
     <div className="space-y-4">
@@ -65,7 +78,7 @@ export default async function ConsultasPage({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <VistaToggle vista={vista} />
+          <VistaToggle vista={vista} conPipeline />
           <RefreshButton label="Actualizar consultas" />
           <Button asChild size="sm" className="hidden sm:inline-flex">
             <Link href="/consultas/nueva" prefetch={false}>
@@ -104,18 +117,29 @@ export default async function ConsultasPage({
                 : `${avancesPendientes} consultas esperan avance`}
             </span>
             {esAdmin
-              ? ": llevan días abiertas sin que el vendedor cuente cómo le fue."
-              : ": contanos cómo te fue con cada una."}{" "}
+              ? ": llevan días en la misma etapa sin novedades."
+              : ": movelas a la etapa en que están o dejá un comentario."}{" "}
             <span className="font-medium underline underline-offset-2">Verlas</span>
           </p>
         </Link>
       )}
 
       <Suspense>
-        <LeadFilters vendedores={vendedores} puedeFiltrarPorVendedor={esAdmin} />
+        <LeadFilters
+          vendedores={vendedores}
+          puedeFiltrarPorVendedor={esAdmin}
+          pipeline={esPipeline}
+        />
       </Suspense>
 
-      {leads.length === 0 ? (
+      {pipeline ? (
+        <PipelineBoard
+          columnas={pipeline.columnas}
+          meId={me?.id ?? null}
+          esAdmin={esAdmin}
+          filtros={{ q: params.q, canal: params.canal, asignado: params.asignado }}
+        />
+      ) : !lista || lista.leads.length === 0 ? (
         <div className="rounded-xl flex flex-col items-center gap-2 border border-dashed p-12 text-center">
           <Inbox className="size-8 text-muted-foreground" />
           <p className="font-medium">No hay consultas para mostrar</p>
@@ -124,16 +148,18 @@ export default async function ConsultasPage({
           </p>
         </div>
       ) : vista === "tabla" ? (
-        <LeadTable leads={leads} />
+        <LeadTable leads={lista.leads} />
       ) : (
         <ul className="space-y-2">
-          {leads.map((lead) => (
+          {lista.leads.map((lead) => (
             <LeadRow key={lead.id} lead={lead} />
           ))}
         </ul>
       )}
 
-      <Pagination page={page} count={count} basePath="/consultas" searchParams={params} />
+      {lista && (
+        <Pagination page={lista.page} count={lista.count} basePath="/consultas" searchParams={params} />
+      )}
     </div>
   );
 }

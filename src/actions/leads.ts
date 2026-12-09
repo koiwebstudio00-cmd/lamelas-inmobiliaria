@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { ApiError, apiFetch } from "@/lib/api";
-import { getPropiedadesParaSelect } from "@/lib/queries";
+import { getPipeline, getPropiedadesParaSelect } from "@/lib/queries";
+import type { ColumnaPipeline } from "@/lib/types";
 
 /**
  * Consultas (leads).
@@ -26,10 +27,6 @@ function revalidar(id?: string) {
   if (id) revalidatePath(`/consultas/${id}`);
 }
 
-const estadoSchema = z.enum(["nueva", "en_contacto", "ganada", "perdida"]);
-// "" = sin clasificar (borra la clasificación en la API con null).
-const clasificacionSchema = z.enum(["potencial", "fantasma", ""]);
-
 const leadSchema = z.object({
   nombre: z.string().trim().min(1, "Ingresá el nombre de quien consulta"),
   telefono: z.string().trim().max(50).optional(),
@@ -42,19 +39,6 @@ const leadSchema = z.object({
     z.string().uuid("Elegí una propiedad válida de la lista.").optional()
   ),
 });
-
-/** Devuelve el mensaje de error, o null si salió bien. */
-export async function updateLeadEstado(id: string, estado: string): Promise<string | null> {
-  const parsed = estadoSchema.safeParse(estado);
-  if (!parsed.success) return "Ese estado no es válido.";
-  try {
-    await apiFetch(`/v1/leads/${id}`, { method: "PATCH", body: { estado: parsed.data } });
-  } catch (error) {
-    return message(error, "No pudimos actualizar la consulta.");
-  }
-  revalidar(id);
-  return null;
-}
 
 const cierreSchema = z.object({
   operacion: z.enum(["venta", "alquiler"], { message: "Indicá si fue una venta o un alquiler." }),
@@ -116,65 +100,9 @@ export async function fetchPropiedadesParaCierre(): Promise<{ id: string; titulo
   }
 }
 
-const avanceSchema = z.object({
-  resultado: z.enum([
-    "sin_respuesta",
-    "en_conversacion",
-    "visita_agendada",
-    "visita_realizada",
-    "en_negociacion",
-    "no_interesado",
-    "no_califica",
-  ]),
-  comentario: z.string().trim().max(2000, "El comentario es demasiado largo.").optional(),
-});
-
-/** El vendedor cuenta cómo le fue con la consulta. Devuelve el error, o null. */
-export async function addLeadAvance(
-  id: string,
-  input: { resultado: string; comentario?: string }
-): Promise<string | null> {
-  const parsed = avanceSchema.safeParse(input);
-  if (!parsed.success) {
-    return parsed.error.issues[0].path[0] === "resultado"
-      ? "Elegí cómo te fue con la consulta."
-      : parsed.error.issues[0].message;
-  }
-  try {
-    await apiFetch(`/v1/leads/${id}/avances`, {
-      method: "POST",
-      body: {
-        resultado: parsed.data.resultado,
-        ...(parsed.data.comentario ? { comentario: parsed.data.comentario } : {}),
-      },
-    });
-  } catch (error) {
-    return message(error, "No pudimos guardar el avance.");
-  }
-  revalidar(id);
-  // Si era la última pendiente, el aviso de la campanita ya no aplica.
-  revalidatePath("/", "layout");
-  return null;
-}
-
-/** Setea la clasificación (potencial/fantasma) o la borra con "". */
-export async function updateLeadClasificacion(
-  id: string,
-  clasificacion: string
-): Promise<string | null> {
-  const parsed = clasificacionSchema.safeParse(clasificacion);
-  if (!parsed.success) return "Esa clasificación no es válida.";
-  try {
-    await apiFetch(`/v1/leads/${id}`, {
-      method: "PATCH",
-      body: { clasificacion: parsed.data === "" ? null : parsed.data },
-    });
-  } catch (error) {
-    return message(error, "No pudimos actualizar la clasificación.");
-  }
-  revalidar(id);
-  return null;
-}
+// Los avances y la clasificación ya no se cargan desde el panel
+// (PIPELINE-KANBAN-01, D1): mover de etapa es el avance y el que no responde
+// queda en Dormidas. La API los sigue aceptando por /v1.
 
 /**
  * Reasigna la consulta a otro vendedor, o la deja sin asignar con "".
@@ -294,4 +222,158 @@ export async function createLead(
 
   revalidar();
   redirect(`/consultas/${id}`);
+}
+
+// ── Pipeline y ficha (PIPELINE-KANBAN-01, FICHA-LEAD-01) ────────────────────
+
+const ETAPAS = [
+  "con_agente",
+  "para_contactar",
+  "en_seguimiento",
+  "visita",
+  "negociacion",
+  "ganada",
+  "dormida",
+  "recontacto",
+  "perdida",
+] as const;
+
+const moverSchema = z
+  .object({
+    etapa: z.enum(ETAPAS, { message: "Esa etapa no es válida." }),
+    motivoPerdida: z
+      .enum(["no_responde", "no_le_interesa", "no_califica", "fuera_de_alcance", "otro"])
+      .optional(),
+    comentario: z.string().trim().max(2000, "El comentario es demasiado largo.").optional(),
+  })
+  .refine((v) => v.etapa !== "perdida" || v.motivoPerdida, {
+    message: "Elegí por qué se perdió.",
+  });
+
+/**
+ * Mueve la consulta de etapa (kanban o selector del detalle). "Ganada" no pasa
+ * por acá: usa `closeLeadGanada`, que pide la operación y la propiedad.
+ * Devuelve el mensaje de error, o null si salió bien.
+ */
+export async function moverEtapa(
+  id: string,
+  input: { etapa: string; motivoPerdida?: string; comentario?: string }
+): Promise<string | null> {
+  if (!z.string().uuid().safeParse(id).success) return "La consulta no es válida.";
+  const parsed = moverSchema.safeParse(input);
+  if (!parsed.success) return parsed.error.issues[0].message;
+  const { etapa, motivoPerdida, comentario } = parsed.data;
+  try {
+    await apiFetch(`/v1/leads/${id}/etapa`, {
+      method: "PATCH",
+      body: {
+        etapa,
+        ...(motivoPerdida ? { motivo_perdida: motivoPerdida } : {}),
+        ...(comentario ? { comentario } : {}),
+      },
+    });
+  } catch (error) {
+    return message(error, "No pudimos mover la consulta.");
+  }
+  revalidatePath("/", "layout");
+  revalidar(id);
+  return null;
+}
+
+/** Más tarjetas de una columna del pipeline ("Ver más"). */
+export async function cargarColumna(input: {
+  etapa: string;
+  pagina: number;
+  q?: string;
+  canal?: string;
+  asignado?: string;
+}): Promise<ColumnaPipeline | null> {
+  const etapa = z.enum(ETAPAS).safeParse(input.etapa);
+  const pagina = z.number().int().min(1).max(1000).safeParse(input.pagina);
+  if (!etapa.success || !pagina.success) return null;
+  try {
+    const { columnas } = await getPipeline({
+      etapa: etapa.data,
+      pagina: pagina.data,
+      q: input.q,
+      canal: input.canal,
+      asignado: input.asignado,
+    });
+    return columnas.find((c) => c.etapa === etapa.data) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const textoFicha = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, "Uno de los textos es demasiado largo.")
+    .nullable()
+    .transform((v) => (v ? v : null));
+const listaFicha = (maxItems: number, maxLen: number) =>
+  z
+    .array(z.string().trim().max(maxLen, "Uno de los textos es demasiado largo."))
+    .transform((l) => l.filter(Boolean))
+    .pipe(z.array(z.string()).max(maxItems, "La lista tiene demasiados elementos."));
+const numeroFicha = z.number().nonnegative("Los montos no pueden ser negativos.").finite().nullable();
+
+const fichaSchema = z.object({
+  busca: z.object({
+    operacion: z.enum(["comprar", "alquilar", "vender", "tasar", "consulta"]).nullable(),
+    tipos: listaFicha(5, 80),
+    uso: z.enum(["vivienda", "comercial"]).nullable(),
+    ciudad: textoFicha(120),
+    zonas: listaFicha(10, 120),
+    presupuesto: z.object({
+      min: numeroFicha,
+      max: numeroFicha,
+      moneda: z.enum(["ARS", "USD"]).nullable(),
+    }),
+    dormitorios_min: z.number().int().min(0).max(20).nullable(),
+    requisitos: listaFicha(20, 300),
+  }),
+  situacion: z.object({
+    para_quien: textoFicha(300),
+    urgencia: textoFicha(300),
+    forma_de_pago: textoFicha(300),
+    garantia: textoFicha(300),
+    tiene_para_vender: textoFicha(300),
+  }),
+  propiedades: z
+    .array(
+      z.object({
+        slug: z.string().nullable(),
+        referencia: z.string().nullable(),
+        titulo: z.string().nullable(),
+        relacion: z.enum(["enviada", "consultada", "le_interesa", "descartada", "visito"]),
+        motivo: textoFicha(300),
+        fecha: z.string().nullable(),
+        property_id: z.string().nullable(),
+      })
+    )
+    .max(30),
+  en_que_quedo: textoFicha(1000),
+  proximo_paso: textoFicha(500),
+  falta_saber: listaFicha(10, 300),
+  temperatura: z.enum(["fria", "tibia", "caliente"]).nullable(),
+  clasificacion: z.enum(["potencial", "fantasma"]).nullable(),
+});
+
+/**
+ * Corrección humana de la ficha: la API guarda una versión nueva y marca los
+ * campos tocados para que Martina no los pise (D8).
+ */
+export async function corregirFicha(id: string, ficha: unknown): Promise<string | null> {
+  if (!z.string().uuid().safeParse(id).success) return "La consulta no es válida.";
+  const parsed = fichaSchema.safeParse(ficha);
+  if (!parsed.success) return parsed.error.issues[0].message;
+  try {
+    await apiFetch(`/v1/leads/${id}/ficha`, { method: "PATCH", body: { ficha: parsed.data } });
+  } catch (error) {
+    return message(error, "No pudimos guardar la ficha.");
+  }
+  revalidar(id);
+  return null;
 }

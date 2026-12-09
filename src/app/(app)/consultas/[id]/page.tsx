@@ -8,19 +8,17 @@ import {
   CanalBadge,
   LeadAtencionBadge,
   LeadAvancePendienteBadge,
-  LeadFantasmaBadge,
   LeadSinTomarBadge,
 } from "@/components/leads/estado-badge";
 import { MOTIVOS_DERIVACION } from "@/lib/types";
 import { LeadAssignSelect } from "@/components/leads/lead-assign-select";
-import { LeadAvances } from "@/components/leads/lead-avances";
 import { LeadConversation } from "@/components/leads/lead-conversation";
 import { LeadEditarDatos } from "@/components/leads/lead-editar-datos";
 import { LeadEliminar } from "@/components/leads/lead-eliminar";
-import { LeadEstadoSelect } from "@/components/leads/lead-estado-select";
-import { LeadClasificacionSelect } from "@/components/leads/lead-clasificacion-select";
+import { LeadEtapaSelect } from "@/components/leads/lead-etapa-select";
+import { LeadFicha } from "@/components/leads/lead-ficha";
+import { LeadHistorial } from "@/components/leads/lead-historial";
 import { LeadNotes } from "@/components/leads/lead-notes";
-import { LeadPerfil } from "@/components/leads/lead-perfil";
 import { LeadTakeButton } from "@/components/leads/lead-take-button";
 import { getCurrentUser } from "@/lib/api";
 import { getConversacionDeLead, getLead, getVendedores } from "@/lib/queries";
@@ -48,15 +46,27 @@ export default async function ConsultaPage({
   const puedeTomarseDesdeChat =
     chat?.conversacion.estado === "bot" || chat?.conversacion.estado === "esperando_humano";
   const vendedores = esAdmin ? await getVendedores() : [];
-  // Avances: los carga el responsable (o un admin) mientras la consulta siga
-  // abierta. La API valida lo mismo; esto solo decide si se muestra el form.
-  const abierta = lead.estado === "nueva" || lead.estado === "en_contacto";
-  const puedeCargarAvance = abierta && (esAdmin || lead.assigned_to === me?.id);
+  // Etapa y ficha las cambia el responsable o un admin (PIPELINE-KANBAN-01,
+  // FICHA-LEAD-01). La API valida lo mismo; esto solo decide qué se muestra.
+  const esResponsable = esAdmin || (!!me && lead.assigned_to === me.id);
 
-  // El brief del agente se guarda como nota con origen "agente"; se muestra en
-  // su propia card, aparte de las notas que escribe el equipo.
-  const notasAgente = lead.notas.filter((n) => n.origen === "agente");
-  const notasHumanas = lead.notas.filter((n) => n.origen !== "agente");
+  // La ficha arriba de todo: en el celular antes del chat, en escritorio
+  // primera en la columna lateral.
+  const fichaCard = (
+    <Card>
+      <CardHeader className="border-b bg-muted/40 py-3">
+        <CardTitle className="text-base">Ficha</CardTitle>
+      </CardHeader>
+      <CardContent className="pt-4">
+        <LeadFicha
+          leadId={lead.id}
+          ficha={lead.ficha}
+          puedeEditar={esResponsable}
+          conConversacion={!!chat}
+        />
+      </CardContent>
+    </Card>
+  );
 
   return (
     // En lg el detalle ocupa el alto de pantalla (100dvh menos header 3.5rem +
@@ -75,15 +85,12 @@ export default async function ConsultaPage({
             <p className="text-sm text-muted-foreground">
               {lead.telefono ? `${lead.telefono} · ` : ""}Entró el {formatDateTime(lead.created_at)}
             </p>
-            {(lead.derivacion?.pendiente ||
-              lead.clasificacion === "fantasma" ||
-              lead.avance_pendiente) && (
+            {(lead.derivacion?.pendiente || lead.avance_pendiente) && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {lead.derivacion?.pendiente && (
                   <LeadAtencionBadge motivo={lead.derivacion.motivo} />
                 )}
                 {lead.avance_pendiente && <LeadAvancePendienteBadge />}
-                {lead.clasificacion === "fantasma" && <LeadFantasmaBadge />}
               </div>
             )}
           </div>
@@ -116,6 +123,8 @@ export default async function ConsultaPage({
             </div>
           ) : null}
 
+          <div className="lg:hidden">{fichaCard}</div>
+
           {chat ? (
             <LeadConversation
               conversacion={chat.conversacion}
@@ -139,17 +148,25 @@ export default async function ConsultaPage({
         {/* Sidebar: datos del lead, resumen del agente y notas internas.
             Scrollea por dentro en lg para ver toda la info sin mover la página. */}
         <div className="space-y-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <div className="hidden lg:block">{fichaCard}</div>
+
           <Card>
             <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 border-b bg-muted/40 py-3">
               <CardTitle className="text-base">Datos del lead</CardTitle>
               <LeadEditarDatos leadId={lead.id} nombre={lead.nombre} email={lead.email} />
             </CardHeader>
             <CardContent className="space-y-4 pt-4 text-sm">
-              <div className="space-y-1.5">
-                <p className="text-muted-foreground">Estado</p>
-                <LeadEstadoSelect
+              {/* id="avances": los avisos viejos de "pedido de avance" linkean acá. */}
+              <div id="avances" className="scroll-mt-20 space-y-1.5">
+                <p className="text-muted-foreground">Etapa</p>
+                <LeadEtapaSelect
                   leadId={lead.id}
-                  estado={lead.estado}
+                  nombre={lead.nombre}
+                  etapa={lead.etapa}
+                  motivoPerdida={lead.motivo_perdida}
+                  etapaDesde={lead.etapa_desde}
+                  recontactoVenceAt={lead.recontacto_vence_at}
+                  puedeMover={esResponsable}
                   cierre={{
                     operacion: lead.operacion_cierre,
                     propiedad: lead.propiedad_cierre,
@@ -157,11 +174,6 @@ export default async function ConsultaPage({
                   }}
                   propiedadConsultada={lead.propiedad}
                 />
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-muted-foreground">Clasificación</p>
-                <LeadClasificacionSelect leadId={lead.id} clasificacion={lead.clasificacion} />
               </div>
 
               {lead.derivacion && (
@@ -257,46 +269,6 @@ export default async function ConsultaPage({
             </CardContent>
           </Card>
 
-          {/* Solo cuando tiene sentido: hay responsable (o ya hay historial). */}
-          {(lead.assigned_to || lead.avances.length > 0) && (
-            <Card id="avances">
-              <CardHeader className="border-b bg-muted/40 py-3">
-                <CardTitle className="text-base">Avances</CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                <LeadAvances
-                  leadId={lead.id}
-                  avances={lead.avances}
-                  pendiente={lead.avance_pendiente}
-                  puedeCargar={puedeCargarAvance}
-                />
-              </CardContent>
-            </Card>
-          )}
-
-          {(chat || notasAgente.length > 0) && (
-            <Card>
-              <CardHeader className="border-b bg-muted/40 py-3">
-                <CardTitle className="text-base">Resumen del agente</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4 pt-4">
-                {chat && <LeadPerfil perfil={chat.conversacion.perfil} />}
-                {notasAgente.length > 0 && (
-                  <div className="space-y-3 border-t pt-3">
-                    {notasAgente.map((n) => (
-                      <div key={n.id}>
-                        <p className="whitespace-pre-wrap text-sm">{n.nota}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {formatDateTime(n.created_at)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
           {lead.propiedad && (
             <Card>
               <CardHeader className="flex-row items-center gap-2 space-y-0 border-b bg-muted/40 py-3">
@@ -323,10 +295,13 @@ export default async function ConsultaPage({
 
           <Card>
             <CardHeader className="border-b bg-muted/40 py-3">
-              <CardTitle className="text-base">Notas internas</CardTitle>
+              <CardTitle className="text-base">Historial y notas</CardTitle>
             </CardHeader>
-            <CardContent className="pt-4">
-              <LeadNotes leadId={lead.id} notas={notasHumanas} />
+            <CardContent className="space-y-4 pt-4">
+              <LeadNotes leadId={lead.id} notas={lead.notas} soloFormulario />
+              <div className="border-t pt-4">
+                <LeadHistorial items={lead.historial} />
+              </div>
             </CardContent>
           </Card>
 

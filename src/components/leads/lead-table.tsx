@@ -4,10 +4,9 @@ import {
   CanalBadge,
   LeadAtencionBadge,
   LeadAvancePendienteBadge,
-  LeadEstadoBadge,
-  LeadFantasmaBadge,
   LeadSinTomarBadge,
 } from "@/components/leads/estado-badge";
+import { EtapaBadge } from "@/components/leads/etapa-badge";
 import {
   Table,
   TableBody,
@@ -94,8 +93,7 @@ export function LeadTable({ leads }: { leads: Lead[] }) {
                     !lead.tomado_at && <LeadSinTomarBadge />
                   )}
                   {lead.avance_pendiente && <LeadAvancePendienteBadge />}
-                  {lead.clasificacion === "fantasma" && <LeadFantasmaBadge />}
-                  <LeadEstadoBadge estado={lead.estado} operacionCierre={lead.operacion_cierre} />
+                  <EtapaBadge etapa={lead.etapa} motivoPerdida={lead.motivo_perdida} />
                 </div>
                 {/* El último avance va acá y no en una columna propia: una
                     octava columna ya no entra en una notebook. */}

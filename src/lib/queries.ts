@@ -24,6 +24,7 @@ import type {
   CanalLead,
   ChannelAccount,
   ClasificacionLead,
+  ColumnaPipeline,
   Conversacion,
   ConversacionMensaje,
   CitaMensaje,
@@ -33,6 +34,12 @@ import type {
   EstadoConversacion,
   EstadoLead,
   EstadoPropiedad,
+  EtapaLead,
+  FichaContenido,
+  FichaLead,
+  FichaPropiedad,
+  HistorialItem,
+  MotivoPerdida,
   EstadoUsuario,
   FeedbackDetalle,
   FeedbackEstado,
@@ -52,6 +59,7 @@ import type {
   Rol,
   RolMensaje,
   ScopeOption,
+  TarjetaPipeline,
   TipoMensaje,
   TipoPropiedad,
   Usuario,
@@ -454,6 +462,14 @@ interface ApiLead {
   canal: CanalLead;
   canalRef?: string | null;
   estado: EstadoLead;
+  // Pipeline (PIPELINE-KANBAN-01). Opcionales: un backend viejo no los manda.
+  etapa?: EtapaLead;
+  motivoPerdida?: MotivoPerdida | null;
+  etapaDesde?: string;
+  recontactoVenceAt?: string | null;
+  ficha_corta?: string | null;
+  ficha?: ApiFicha | null;
+  historial?: ApiHistorialItem[];
   operacionCierre?: OperacionCierre | null;
   propiedadCierre?: { id: string; titulo: string } | null;
   cerradoAt?: string | null;
@@ -473,6 +489,98 @@ interface ApiLead {
   assignee?: { id: string; nombre: string } | null;
   takenBy?: { id: string; nombre: string } | null;
   notes?: ApiLeadNote[];
+}
+
+type ApiFicha = Omit<FichaContenido, "propiedades"> & {
+  version: number;
+  origen: "agente" | "humano";
+  campos_humanos: string[];
+  actualizada_at: string;
+  actualizada_por: { id: string; nombre: string } | null;
+  propiedades: (FichaPropiedad & {
+    property: { id: string; titulo: string; slug: string | null; estado: string } | null;
+  })[];
+};
+
+type ApiHistorialItem =
+  | {
+      tipo: "etapa";
+      id: string;
+      fecha: string;
+      de: EtapaLead | null;
+      a: EtapaLead;
+      motivo_perdida: MotivoPerdida | null;
+      comentario: string | null;
+      origen: "humano" | "agente" | "sistema";
+      user: { id: string; nombre: string } | null;
+    }
+  | {
+      tipo: "avance";
+      id: string;
+      fecha: string;
+      resultado: AvanceResultado;
+      comentario: string | null;
+      user: { id: string; nombre: string } | null;
+    }
+  | {
+      tipo: "nota";
+      id: string;
+      fecha: string;
+      nota: string;
+      origen?: "humano" | "agente" | "sistema";
+      user: { id: string; nombre: string } | null;
+    };
+
+/** Etapa equivalente al estado, para un backend que todavía no manda `etapa`. */
+const ETAPA_DE_ESTADO: Record<EstadoLead, EtapaLead> = {
+  nueva: "para_contactar",
+  en_contacto: "en_seguimiento",
+  ganada: "ganada",
+  perdida: "perdida",
+};
+
+function toFicha(f: ApiFicha): FichaLead {
+  const { propiedades, version, origen, campos_humanos, actualizada_at, actualizada_por, ...resto } = f;
+  return {
+    ...resto,
+    // La forma canónica (sin `property`) es la que se manda al corregir.
+    propiedades: propiedades.map((p) => ({
+      slug: p.slug,
+      referencia: p.referencia,
+      titulo: p.titulo,
+      relacion: p.relacion,
+      motivo: p.motivo,
+      fecha: p.fecha,
+      property_id: p.property_id,
+    })),
+    propiedades_resueltas: propiedades,
+    version,
+    origen,
+    campos_humanos,
+    actualizada_at,
+    actualizada_por,
+  };
+}
+
+function toHistorial(h: ApiHistorialItem): HistorialItem {
+  const autor = h.user?.nombre ?? null;
+  if (h.tipo === "etapa") {
+    return {
+      tipo: "etapa",
+      id: h.id,
+      fecha: h.fecha,
+      de: h.de,
+      a: h.a,
+      motivo_perdida: h.motivo_perdida,
+      comentario: h.comentario,
+      origen: h.origen,
+      autor,
+    };
+  }
+  if (h.tipo === "avance") {
+    return { tipo: "avance", id: h.id, fecha: h.fecha, resultado: h.resultado, comentario: h.comentario, autor };
+  }
+  return { tipo: "nota", id: h.id, fecha: h.fecha, nota: h.nota, origen: h.origen ?? "humano", autor };
 }
 
 interface ApiLeadAvance {
@@ -509,6 +617,11 @@ function toLead(l: ApiLead): Lead {
     canal: l.canal,
     canal_ref: l.canalRef ?? null,
     estado: l.estado,
+    etapa: l.etapa ?? ETAPA_DE_ESTADO[l.estado],
+    motivo_perdida: l.motivoPerdida ?? null,
+    etapa_desde: l.etapaDesde ?? l.createdAt,
+    recontacto_vence_at: l.recontactoVenceAt ?? null,
+    ficha_corta: l.ficha_corta ?? null,
     operacion_cierre: l.operacionCierre ?? null,
     propiedad_cierre: l.propiedadCierre
       ? { id: l.propiedadCierre.id, titulo: l.propiedadCierre.titulo }
@@ -552,6 +665,7 @@ function toLead(l: ApiLead): Lead {
 export interface LeadFilters {
   q?: string;
   estado?: string;
+  etapa?: string;
   canal?: string;
   clasificacion?: string;
   /** "true" → solo los que tienen una derivación sin tomar. */
@@ -567,6 +681,17 @@ export interface LeadFilters {
 }
 
 const ESTADOS_LEAD_VALUES = ["nueva", "en_contacto", "ganada", "perdida"] as const;
+const ETAPAS_VALUES = [
+  "con_agente",
+  "para_contactar",
+  "en_seguimiento",
+  "visita",
+  "negociacion",
+  "ganada",
+  "dormida",
+  "recontacto",
+  "perdida",
+] as const;
 const CANALES_VALUES = ["web", "whatsapp", "instagram", "messenger", "manual"] as const;
 const CLASIF_VALUES = ["potencial", "fantasma"] as const;
 
@@ -580,6 +705,7 @@ export async function getLeads(filters: LeadFilters) {
     query: {
       q: filters.q?.trim(),
       estado: oneOf(ESTADOS_LEAD_VALUES, filters.estado),
+      etapa: oneOf(ETAPAS_VALUES, filters.etapa),
       canal: oneOf(CANALES_VALUES, filters.canal),
       clasificacion: oneOf(CLASIF_VALUES, filters.clasificacion),
       atencion: filters.atencion === "true" ? "true" : undefined,
@@ -597,6 +723,100 @@ export async function getLeads(filters: LeadFilters) {
 
   const leads = data.map(toLead);
   return { leads, count: meta.total, page: meta.page };
+}
+
+// ── Pipeline (PIPELINE-KANBAN-01) ────────────────────────────────────────────
+
+interface ApiTarjeta {
+  id: string;
+  nombre: string;
+  canal: CanalLead;
+  etapa: EtapaLead;
+  motivoPerdida: MotivoPerdida | null;
+  etapaDesde: string;
+  recontactoVenceAt: string | null;
+  ultimaActividadAt: string;
+  tomadoAt: string | null;
+  assignedTo: string | null;
+  property: { id: string; titulo: string } | null;
+  assignee: { id: string; nombre: string } | null;
+  ficha_corta: string | null;
+  temperatura: string | null;
+  derivacion: { motivo: string; pendiente: boolean; asignado_at: string } | null;
+  quiere_visitar: boolean;
+  avance_pendiente: boolean;
+}
+
+interface ApiColumna {
+  etapa: EtapaLead;
+  total: number;
+  page: number;
+  limit: number;
+  data: ApiTarjeta[];
+}
+
+function toTarjeta(t: ApiTarjeta): TarjetaPipeline {
+  return {
+    id: t.id,
+    nombre: t.nombre,
+    canal: t.canal,
+    etapa: t.etapa,
+    motivo_perdida: t.motivoPerdida,
+    etapa_desde: t.etapaDesde,
+    recontacto_vence_at: t.recontactoVenceAt,
+    ultima_actividad_at: t.ultimaActividadAt,
+    tomado_at: t.tomadoAt,
+    assigned_to: t.assignedTo,
+    asignado: t.assignee?.nombre ?? null,
+    propiedad: t.property,
+    ficha_corta: t.ficha_corta,
+    temperatura: t.temperatura,
+    derivacion: derivacionDe(t.derivacion),
+    quiere_visitar: t.quiere_visitar,
+    avance_pendiente: t.avance_pendiente,
+  };
+}
+
+export interface PipelineFilters {
+  q?: string;
+  canal?: string;
+  asignado?: string;
+  /** Una sola columna, para "Ver más". */
+  etapa?: string;
+  pagina?: number;
+}
+
+export const PIPELINE_POR_COLUMNA = 30;
+
+/** Columnas del pipeline con sus primeras tarjetas y el total de cada una. */
+export async function getPipeline(
+  filters: PipelineFilters
+): Promise<{ columnas: ColumnaPipeline[]; cerradas_desde: string }> {
+  const { columnas, meta } = await apiFetch<{
+    columnas: ApiColumna[];
+    meta: { limit_por_etapa: number; cerradas_desde: string };
+  }>("/v1/leads/pipeline", {
+    query: {
+      q: filters.q?.trim() || undefined,
+      canal: oneOf(CANALES_VALUES, filters.canal),
+      assigned_to: UUID.test(filters.asignado ?? "") ? filters.asignado : undefined,
+      etapa: oneOf(ETAPAS_VALUES, filters.etapa),
+      page: filters.etapa ? Math.max(1, filters.pagina || 1) : undefined,
+      // Igual que la bandeja: el probador del agente web no es una consulta.
+      excluir_agente_web: true,
+      limit_por_etapa: PIPELINE_POR_COLUMNA,
+    },
+  });
+  return {
+    columnas: columnas.map((c) => ({
+      etapa: c.etapa,
+      total: c.total,
+      page: c.page,
+      limit: c.limit,
+      tarjetas: c.data.map(toTarjeta),
+    })),
+    cerradas_desde: meta.cerradas_desde,
+  };
 }
 
 /** Consultas por atender del usuario actual (o del equipo, si es admin): burbuja del menú. */
@@ -756,6 +976,8 @@ export async function getLead(id: string): Promise<LeadDetalle | null> {
           created_at: a.createdAt,
         })
       ),
+      ficha: lead.ficha ? toFicha(lead.ficha) : null,
+      historial: (lead.historial ?? []).map(toHistorial),
     };
   } catch (error) {
     if (error instanceof ApiError && [400, 403, 404].includes(error.status)) return null;

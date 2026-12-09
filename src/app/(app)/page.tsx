@@ -12,7 +12,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CanalBadge, LeadEstadoBadge } from "@/components/leads/estado-badge";
+import { CanalBadge } from "@/components/leads/estado-badge";
+import { EtapaBadge } from "@/components/leads/etapa-badge";
 import { EstadoBadge } from "@/components/ui/badge";
 import {
   Table,
@@ -241,7 +242,7 @@ function HomeLeadTable({ leads }: { leads: Lead[] }) {
               <TableCell>
                 <div className="flex items-center gap-2">
                   <CanalBadge canal={lead.canal} />
-                  <LeadEstadoBadge estado={lead.estado} />
+                  <EtapaBadge etapa={lead.etapa} motivoPerdida={lead.motivo_perdida} />
                 </div>
               </TableCell>
               <TableCell className="max-w-[16rem]">

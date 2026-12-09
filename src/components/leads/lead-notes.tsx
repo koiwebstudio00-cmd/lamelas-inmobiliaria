@@ -8,7 +8,16 @@ import { addLeadNote, type LeadFormState } from "@/actions/leads";
 import { formatDateTime } from "@/lib/utils";
 import type { LeadNota } from "@/lib/types";
 
-export function LeadNotes({ leadId, notas }: { leadId: string; notas: LeadNota[] }) {
+export function LeadNotes({
+  leadId,
+  notas,
+  soloFormulario = false,
+}: {
+  leadId: string;
+  notas: LeadNota[];
+  /** En el detalle las notas se leen en el historial: acá solo se escriben. */
+  soloFormulario?: boolean;
+}) {
   const action = addLeadNote.bind(null, leadId);
   const [state, formAction, pending] = useActionState<LeadFormState, FormData>(action, {});
   const formRef = useRef<HTMLFormElement>(null);
@@ -34,7 +43,7 @@ export function LeadNotes({ leadId, notas }: { leadId: string; notas: LeadNota[]
         </Button>
       </form>
 
-      {notas.length === 0 ? (
+      {soloFormulario ? null : notas.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Todavía no hay notas. Son internas: solo las ve el equipo. Las reasignaciones quedan
           registradas acá solas.
