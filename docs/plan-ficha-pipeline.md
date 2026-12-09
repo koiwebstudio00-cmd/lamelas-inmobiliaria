@@ -1,6 +1,6 @@
 # Plan de implementación — Ficha del lead y pipeline de ventas (entrega 1)
 
-Fecha: 2026-12-09. Estado: **fases 1 y 2 (Tanda A, `back-lamelas`) implementadas en `dev` el 2026-12-09, sin deploy. Esperando la revisión de Cacho antes de la Tanda B (fases 3 a 5).** Decisiones D1–D12 confirmadas. IDs: `FICHA-LEAD-01` y `PIPELINE-KANBAN-01`.
+Fecha: 2026-12-09. Estado: **fases 1 a 5 implementadas y commiteadas en `dev` el 2026-12-09 (Tanda A: `back-lamelas`; Tanda B: `lamelas-agent`, `lamelas` y docs), sin push ni deploy. Falta la fase 6 (prueba a mano de Cacho).** Guía de deploy: `back-lamelas/docs/deploy-tanda-2026-12-09.md`. Decisiones D1–D12 confirmadas. IDs: `FICHA-LEAD-01` y `PIPELINE-KANBAN-01`.
 
 Decisiones tomadas durante la implementación (Tanda A, 2026-12-09; a confirmar por Cacho):
 - **Migración escrita a mano.** `migrate dev --create-only` propuso, además de lo nuestro, ~150 sentencias de drift viejo (FKs, índices trgm, renombres). Se descartaron; la migración `20261209050707_lead_etapas_fichas` solo tiene lo de este plan. El drift sigue ahí y conviene revisarlo aparte.
@@ -14,7 +14,18 @@ Decisiones tomadas durante la implementación (Tanda A, 2026-12-09; a confirmar 
 - **Fichas pendientes excluye el probador** (canal web con `canal_ref`). `lead_ficha_propiedades` lleva `tenant_id` propio para la policy.
 - **Campos nuevos en las respuestas de leads en camelCase** (`etapa`, `motivoPerdida`, `etapaDesde`, `recontactoVenceAt`), como el resto de `/leads`; `ficha_corta`, `ficha` e `historial` en snake_case como los otros agregados.
 - **Backfill:** `motivo_perdida` queda null en 3 perdidas viejas sin avance que lo diga. Conteos finales: con agente 459, para contactar 71, en seguimiento 340, visita 3, negociación 3, ganada 16, dormida 524, perdida 35.
-- Tipos de notificación nuevos `recontacto_respondio` y `recontacto_vencido`: el panel tiene que sumarles etiqueta (Tanda B).
+- Tipos de notificación nuevos `recontacto_respondio` y `recontacto_vencido`: el panel ya les puso etiqueta e ícono (Tanda B).
+
+Decisiones tomadas durante la implementación (Tanda B, 2026-12-09; a confirmar por Cacho):
+- **El modelo de la ficha se llama por HTTP** (`/v1/chat/completions` con `response_format` json_schema estricto) y no con el nodo de agente de n8n: así el schema se cumple siempre y no hay tools en juego. Para el modo estricto se quitan del schema los límites (`maxLength`, `maxItems`) que OpenAI no acepta; los recorta `normalizeFicha` y, de nuevo, el backend. Corre de a 5 consultas con 1 s de pausa, 3 reintentos y 50 por ejecución; tiempo máximo 30 min. Mismo modelo que el resumen (`gpt-4.1-mini`).
+- **La vista Pipeline tiene su propia cookie** (`vista_consultas`), porque la preferencia `vista` (lista/tabla) se comparte con propiedades y feedback, donde no hay pipeline. Al elegir lista o tabla la cookie se borra.
+- **En Pipeline se ocultan los filtros de estado, clasificación y pendientes**: las columnas ya son el estado. La búsqueda, el canal y el vendedor siguen.
+- **El panel deja de cargar avances y clasificación**: se borraron `lead-avances`, `lead-clasificacion-select`, `lead-estado-select` y `lead-perfil` con sus actions. La API los sigue aceptando por `/v1`. El badge de lista, tabla e inicio pasa a ser la etapa.
+- **Ubicación de la ficha:** en el celular va antes del chat; en escritorio, primera en la columna lateral (el chat ocupa la columna ancha). Sin conversación (carga manual), el aviso dice que la completa el equipo y ofrece "Completar a mano".
+- **Corregir la ficha** edita la ficha completa en el lugar y la manda canónica; el backend marca como humanas solo las rutas que cambiaron. Las listas se editan como texto (coma o una por línea) y se convierten al guardar.
+- **Notas e historial en una sola tarjeta:** el formulario de nota arriba y la línea de tiempo (etapas, avances viejos, notas) abajo; las notas ya no se listan aparte. La tarjeta de etapa conserva el ancla `#avances` para los avisos viejos.
+- **Recontactar** desde una dormida deja el comentario "Recontacto en frío"; en el pipeline, una tarjeta en recontacto ofrece "Contestó" para pasarla a seguimiento (además del paso automático cuando el lead escribe).
+- **No se pudo probar en el navegador**: la base local solo tiene usuarios reales y no hay usuarios de prueba del seed. La verificación quedó en lint, tipos, build y los 482 tests del backend; la recorrida visual es parte de la fase 6.
 
 Repos: `back-lamelas` (API), `lamelas` (panel), `lamelas-agent` (Martina y n8n).
 Flujo: todo en `dev`. Cacho prueba a mano. Recién después pasa a `main` y se despliega.
@@ -195,7 +206,7 @@ Agente (API key, contexto `agent`):
 Contrato: actualizar `api-spec.md` §8 y `lamelas-agent/docs/contrato-agente-api.md`. Test de
 integración por endpoint y por transición automática.
 
-## Fase 3 — Automatización de la ficha (`lamelas-agent`)
+## Fase 3 — Automatización de la ficha (`lamelas-agent`) ✅ hecha 2026-12-09
 
 1. `agent-contract/ficha.schema.json` (structured outputs, modo estricto, el modelo de la sección
    "Modelo: ficha") y `agent-contract/prompt-ficha.md`. Reglas heredadas del prompt del resumen:
@@ -210,7 +221,7 @@ integración por endpoint y por transición automática.
 
 Martina en el chat no cambia (D9).
 
-## Fase 4 — Panel (`lamelas`)
+## Fase 4 — Panel (`lamelas`) ✅ hecha 2026-12-09
 
 **Pipeline** (`/consultas`, nueva opción "Pipeline" en el `VistaToggle`, junto a Tabla y Cards):
 - Escritorio: nueve columnas con contador; Dormidas, Ganada y Perdida plegadas (D6). Scroll horizontal.
@@ -235,7 +246,7 @@ Martina en el chat no cambia (D9).
 Adaptación en `src/lib/queries.ts` y tipos en `src/lib/types.ts`. Mutaciones por Server Actions
 con Zod (`src/actions/leads.ts`). Probar en viewport móvil.
 
-## Fase 5 — Reglas y documentación
+## Fase 5 — Reglas y documentación ✅ hecha 2026-12-09
 
 - `back-lamelas/CLAUDE.md` regla 9 y `lamelas/CLAUDE.md` (tabla de secciones): etapas, ficha y
   compatibilidad con `estado`.
