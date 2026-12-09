@@ -58,7 +58,8 @@ pasó a `@layer base` y las clases de borde de color vuelven a aplicarse.
 | MAIL-FALLBACK-01 | Proveedor y cupo de correos en Configuración | S | pendiente — depende del backend |
 | NOTIF-TIEMPO-REAL-01 | Campanita en tiempo real (SSE) | M | propuesto |
 | AUTH-REFRESH-RACE-01 | Sesión que se cierra si dos pedidos renuevan a la vez | S | propuesto — depende del backend |
-| PIPELINE-KANBAN-01 | Vista de pipeline tipo kanban para las consultas | M | propuesto 2026-11-19 — falta decidir columnas |
+| PIPELINE-KANBAN-01 | Pipeline de ventas: una sola etapa por lead y vista kanban | M | planificado 2026-12-09 (entrega 1) — ver `plan-ficha-pipeline.md`, decisiones D1–D12 cerradas |
+| FICHA-LEAD-01 | Ficha del lead generada por Martina con una automatización diaria, corregible en el panel | M | planificado 2026-12-09 (entrega 1) — ver `plan-ficha-pipeline.md` |
 | FORM-UNICO-01 | Un solo formulario para cargar propiedades y captaciones | L | en `dev` 2026-11-23 (fases 1–6) — falta prueba de Cacho, deploy y n8n |
 
 ---
@@ -487,7 +488,7 @@ mostrarla como badge en la tarjeta.
 un `PATCH /v1/leads/:id` con las mismas reglas de hoy. En el panel es una vista nueva en
 `/consultas`, que reutiliza el toggle de vista.
 
-**Estado.** Propuesto el 2026-11-19 por Cacho. Sin implementar.
+**Estado.** Propuesto el 2026-11-19 por Cacho. Planificado el 2026-12-09 junto con FICHA-LEAD-01: columnas, reglas y fases en `plan-ficha-pipeline.md`. Sin implementar.
 
 ## FORM-UNICO-01 — un solo formulario para cargar propiedades
 
